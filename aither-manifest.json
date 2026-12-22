@@ -1,0 +1,21 @@
+{
+  "schemaVersion": "1",
+  "name": "awlert",
+  "description": "Tamper-evident, Ed25519-signed and AES-256-GCM encrypted lifecycle alerts for services, container updates and atomic OS transitions.",
+  "url": "https://aitherium.github.io/awlert/",
+  "repository": "https://github.com/Aitherium/awlert",
+  "kind": "tool",
+  "status": "public",
+  "adopt": "Watch systemd unit transitions, container image digest diffs and bootc atomic status, coalesce restarts from updates, and emit Ed25519-signed, optionally AES-256-GCM encrypted alerts with a verifiable audit log.",
+  "pairs_with": [
+    "awdit",
+    "awseal",
+    "awshare",
+    "awtunnel",
+    "awrelay",
+    "awdiscord",
+    "awnix",
+    "awact"
+  ],
+  "includes": []
+}

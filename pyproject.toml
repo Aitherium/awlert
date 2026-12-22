@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=45", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "awlert"
+version = "0.1.0"
+description = "Verifiable, Ed25519-sealed, AES-256-GCM encrypted fleet lifecycle alerts — composed on awdit, awseal, awshare, awtunnel, and awrelay."
+readme = "README.md"
+requires-python = ">=3.10"
+authors = [{name = "Aither World", email = "dev@aitherium.com"}]
+license = {text = "Apache-2.0"}
+dependencies = [
+    "awdit>=0.1.0",
+    "awseal>=0.1.0",
+    "awshare>=0.2.0",
+    "awtunnel>=0.2.0",
+    "awrelay>=0.1.0",
+    "cryptography>=42.0",
+]
+
+[project.scripts]
+awlert = "awlert.cli:main"
+
+[tool.setuptools]
+packages = ["awlert"]
