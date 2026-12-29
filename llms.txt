@@ -1,0 +1,36 @@
+# awlert
+
+> Tamper-evident, Ed25519-signed and AES-256-GCM encrypted lifecycle alerts for services, container updates and atomic OS transitions.
+
+Services restart, containers roll onto new digests, and atomic OS images stage and boot silently. By the time someone notices a restart loop or failed unit, the journal context is gone, and plain webhook posts carry no proof of who emitted them or whether they were tampered with in transit.
+
+## Install
+
+```
+pip install awlert
+```
+
+## Use it in 30 seconds
+
+Watch systemd unit transitions, container image digest diffs and bootc atomic status, coalesce restarts from updates, and emit Ed25519-signed, optionally AES-256-GCM encrypted alerts with a verifiable audit log.
+
+## Composes with
+
+- [awdit](https://aitherium.github.io/awdit/) — An append-only audit trail whose gaps are DETECTABLE.
+- [awseal](https://aitherium.github.io/awseal/) — Sign an artifact so a stranger can verify it.
+- [awshare](https://aitherium.github.io/awshare/) — Publish an artifact and fetch it back verified.
+- [awtunnel](https://aitherium.github.io/awtunnel/) — Reach a service that has no public address.
+- [awrelay](https://aitherium.github.io/awrelay/) — Portable agent messaging — findings, alerts, coordination.
+- [awdiscord](https://aitherium.github.io/awdiscord/) — Put any agent on Discord as a real bot, with an operator in the loop.
+- [awnix](https://aitherium.github.io/awnix/) — A Linux you can hand to an agent — immutable x86_64 & ARM64 (aarch64) base, capabilities included.
+- [awact](https://aitherium.github.io/awact/) — Out-of-band GitHub Actions runner substrate for autonomous host watchdogs, cloud LLM triage swarms, and fail-closed remote recovery.
+
+## Where it lives
+
+- Repo: https://github.com/Aitherium/awlert
+- Docs: https://aitherium.github.io/awlert/
+- Manifest (keys + the one-line adoption story): https://aitherium.github.io/awlert/aither-manifest.json
+
+This repository is mirrored from the AitherOS monorepo by `.github/workflows/sync-awlert.yml`; hand edits made here are overwritten on the next sync — change the source instead.
+
+Everything Aitherium, in one file for agents: https://aitherium.com/llms.txt
