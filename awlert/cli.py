@@ -8,6 +8,7 @@ Exit codes match the aw* contract:
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
 import shutil
@@ -190,13 +191,30 @@ def main(argv=None) -> int:
             encrypt_secret=os.getenv("AWLERT_ENCRYPT_KEY", ""),
             expect_key=args.expect_key,
         )
-        if args.tunnel and shutil.which("awtunnel"):
-            subprocess.Popen(["awtunnel", "up", "--port", str(args.port)])
+        tun_proc = None
+        if args.tunnel:
+            awtunnel_bin = shutil.which("awtunnel")
+            if awtunnel_bin:
+                tun_proc = subprocess.Popen([awtunnel_bin, "up", "--port", str(args.port)])
+            else:
+                tun_proc = subprocess.Popen(
+                    [sys.executable, "-m", "awtunnel", "up", "--port", str(args.port)]
+                )
         print(f"awlert receiver listening on http://{args.host}:{args.port}/ingest", flush=True)
         try:
             srv.serve_forever()
         except KeyboardInterrupt:
             pass
+        finally:
+            srv.server_close()
+            if tun_proc is not None:
+                with contextlib.suppress(OSError):
+                    try:
+                        tun_proc.terminate()
+                        tun_proc.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        tun_proc.kill()
+                        tun_proc.wait(timeout=2)
         return 0
 
     return 2

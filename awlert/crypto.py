@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import hmac
 import json
 import os
 import secrets
@@ -76,6 +77,16 @@ def verify_alert(envelope: Dict[str, Any], *, expect_key: str = "") -> Dict[str,
     """Verify an awlert signed envelope (digest + Ed25519 signature + optional key pin)."""
     from cryptography.exceptions import InvalidSignature
 
+    if not isinstance(envelope, dict):
+        return {
+            "ok": False,
+            "content_ok": False,
+            "signature_ok": False,
+            "key_match": False,
+            "pubkey": "",
+            "sha256": "",
+        }
+
     payload = envelope.get("payload")
     claimed_sha = str(envelope.get("sha256") or "")
     pubkey_hex = str(envelope.get("pubkey") or "")
@@ -83,16 +94,18 @@ def verify_alert(envelope: Dict[str, Any], *, expect_key: str = "") -> Dict[str,
 
     raw = canonical_bytes(payload)
     actual_sha = hashlib.sha256(raw).hexdigest()
-    content_ok = bool(claimed_sha and actual_sha == claimed_sha)
-    key_match = (not expect_key) or (pubkey_hex.lower() == expect_key.strip().lower())
+    content_ok = bool(claimed_sha and hmac.compare_digest(actual_sha, claimed_sha))
+    exp = expect_key.strip().lower()
+    key_match = (not exp) or hmac.compare_digest(pubkey_hex.lower(), exp)
 
     signature_ok = False
-    try:
-        pub = awseal.load_public_key(pubkey_hex)
-        pub.verify(bytes.fromhex(sig_hex), raw)
-        signature_ok = True
-    except (InvalidSignature, ValueError, Exception):
-        signature_ok = False
+    if pubkey_hex and sig_hex:
+        try:
+            pub = awseal.load_public_key(pubkey_hex)
+            pub.verify(bytes.fromhex(sig_hex), raw)
+            signature_ok = True
+        except (InvalidSignature, ValueError, Exception):
+            signature_ok = False
 
     return {
         "ok": bool(content_ok and signature_ok and key_match),
@@ -138,7 +151,14 @@ def decrypt_envelope(wire: Dict[str, Any], key: bytes) -> Dict[str, Any]:
     """Decrypt an AES-256-GCM awlert wire message back to the signed envelope."""
     if len(key) != 32:
         raise ValueError("AES-256-GCM requires a 32-byte key")
-    nonce = base64.b64decode(str(wire["nonce"]))
-    ct = base64.b64decode(str(wire["ciphertext"]))
+    if not isinstance(wire, dict) or wire.get("kind") != "awlert.encrypted":
+        raise ValueError("invalid encrypted envelope wire object")
+    nonce = base64.b64decode(str(wire.get("nonce") or ""), validate=True)
+    if len(nonce) != 12:
+        raise ValueError(f"AES-256-GCM requires a 12-byte nonce, got {len(nonce)}")
+    ct = base64.b64decode(str(wire.get("ciphertext") or ""), validate=True)
     pt = AESGCM(key).decrypt(nonce, ct, _AAD)
-    return json.loads(pt.decode("utf-8"))
+    out = json.loads(pt.decode("utf-8"))
+    if not isinstance(out, dict):
+        raise ValueError("decrypted payload is not a JSON object")
+    return out
