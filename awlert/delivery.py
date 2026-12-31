@@ -5,7 +5,6 @@ import json
 import os
 import shutil
 import subprocess
-import sys
 import threading
 import urllib.error
 import urllib.request
@@ -176,18 +175,41 @@ class AwRelaySink:
         self.channel = (channel or os.getenv("AWLERT_RELAY_CHANNEL") or "#ops").strip()
         self.url = (os.getenv("AWRELAY_URL") or "").strip()
         self.token = (os.getenv("AWRELAY_TOKEN") or "").strip()
+        self.nick = (os.getenv("AWRELAY_NICK") or "awlert").strip()
+
+    @staticmethod
+    def _has_awrelay_client() -> bool:
+        try:
+            import awrelay  # noqa: F401
+            return True
+        except ImportError:
+            return False
 
     @property
     def configured(self) -> bool:
-        return bool(self.url and self.token and shutil.which("awrelay"))
+        return bool(self.url and self.token and (self._has_awrelay_client() or shutil.which("awrelay")))
 
     def send_text(self, text: str) -> Dict[str, Any]:
         if not self.configured:
             return {"sink": "awrelay", "ok": False, "skipped": True}
-        text = str(text or "")[:1950]
+        text = str(text or "").strip()[:1950]
+        if not text:
+            return {"sink": "awrelay", "ok": False, "reason": "empty"}
+        # Prefer in-process awrelay.RelayClient (no subprocess overhead or leading-dash flag parsing)
+        try:
+            from awrelay.client import RelayClient
+
+            with RelayClient(self.url, token=self.token, nick=self.nick, timeout=6.0) as client:
+                client.send_text(self.channel, text, kind="finding")
+            return {"sink": "awrelay", "ok": True, "channel": self.channel}
+        except ImportError:
+            pass
+        except Exception as exc:  # noqa: BLE001
+            return {"sink": "awrelay", "ok": False, "error": type(exc).__name__}
+
         try:
             proc = subprocess.run(
-                ["awrelay", "send", self.channel, text, "--kind", "finding"],
+                ["awrelay", "send", "--kind", "finding", "--", self.channel, text],
                 capture_output=True, timeout=6, check=False,
             )
             return {"sink": "awrelay", "ok": proc.returncode == 0, "channel": self.channel}
@@ -386,13 +408,24 @@ def create_receiver_server(
             if self.path != "/ingest":
                 self._send(404, {"error": "not found"})
                 return
+            raw_len = self.headers.get("Content-Length", "0")
             try:
-                n = int(self.headers.get("Content-Length", "0"))
+                n = int(raw_len)
             except ValueError:
-                n = 0
-            raw = self.rfile.read(min(n, 262144))
+                self._send(400, {"error": "invalid Content-Length"})
+                return
+            if n < 0:
+                self._send(400, {"error": "negative Content-Length"})
+                return
+            if n > 262144:
+                self._send(413, {"error": "payload too large"})
+                return
+            raw = self.rfile.read(n)
             try:
                 doc = json.loads(raw or b"{}")
+                if not isinstance(doc, dict):
+                    self._send(400, {"error": "body must be a JSON object"})
+                    return
                 if doc.get("kind") == "awlert.encrypted":
                     if enc_key is None:
                         self._send(403, {"error": "receiver has no decrypt key"})
@@ -409,17 +442,27 @@ def create_receiver_server(
                     self._send(403, {"error": "signature or digest failed", "verify": ver})
                     return
 
-                p = envelope["payload"]
+                p = envelope.get("payload")
+                if not isinstance(p, dict):
+                    self._send(400, {"error": "envelope payload must be a JSON object"})
+                    return
+                raw_down = p.get("down_s")
+                down_s = int(raw_down) if isinstance(raw_down, (int, float)) and not isinstance(raw_down, bool) else None
+                raw_extra = p.get("extra")
                 ev = AlertEvent(
                     kind=str(p.get("kind") or "info"),
                     service=str(p.get("service") or "remote"),
                     message=str(p.get("message") or ""),
                     severity=str(p.get("severity") or "info"),
                     host=str(p.get("host") or "remote"),
-                    event_id=str(p.get("event_id") or ""),
+                    event_id=str(p.get("event_id") or "") or ("alt_" + os.urandom(6).hex()),
+                    down_s=down_s,
                     old_image=str(p.get("old_image") or ""),
                     new_image=str(p.get("new_image") or ""),
                     revision=str(p.get("revision") or ""),
+                    bundle_manifest=str(p.get("bundle_manifest") or ""),
+                    bundle_sha256=str(p.get("bundle_sha256") or ""),
+                    extra=dict(raw_extra) if isinstance(raw_extra, dict) else {},
                 )
                 saved = store.record(ev)
                 self._send(200, {"accepted": True, "seq": saved["seq"], "verify": ver})

@@ -87,6 +87,12 @@ def podman_container_meta(unit: str) -> Dict[str, str]:
         return {}
 
 
+_SECRET_LINE_RE = re.compile(
+    r"(?:(?:TOKEN|SECRET|PASSWORD|API_KEY)\s*=|Authorization:\s*Bearer\s+\S+|\baither_sk_\S+|\bghp_[A-Za-z0-9]{20,}|\bsk-[A-Za-z0-9_-]{20,})",
+    re.IGNORECASE,
+)
+
+
 def unit_journal_tail(unit: str, lines: int = 60) -> List[str]:
     """Collect the last ``lines`` of journalctl output for incident bundling."""
     try:
@@ -94,10 +100,10 @@ def unit_journal_tail(unit: str, lines: int = 60) -> List[str]:
             ["journalctl", "-u", unit, "-n", str(lines), "--no-pager"],
             timeout=4, stderr=subprocess.DEVNULL,
         ).decode("utf-8", "replace")
-        # Redact obvious token/secret lines before sealing into an incident bundle
+        # Redact obvious token/secret/bearer lines before sealing into an incident bundle
         return [
             ln for ln in out.splitlines()
-            if not re.search(r"(?:TOKEN|SECRET|PASSWORD|API_KEY)\s*=", ln, re.IGNORECASE)
+            if not _SECRET_LINE_RE.search(ln)
         ]
     except Exception:  # noqa: BLE001
         return []
@@ -214,7 +220,8 @@ class LifecycleWatcher:
         journal_lines: List[str] | None = None,
     ) -> Optional[Dict[str, Any]]:
         now = time.monotonic()
-        ok, storm = self._allow(unit, now)
+        with self._lock:
+            ok, storm = self._allow(unit, now)
         if storm:
             ev = AlertEvent(
                 kind="flapping",
@@ -373,7 +380,8 @@ class LifecycleWatcher:
     def watch_bootc_loop(self, stop_evt: threading.Event, interval_s: float = 30.0) -> None:
         prev = read_bootc_snapshot()
         while not stop_evt.is_set():
-            stop_evt.wait(interval_s)
+            if stop_evt.wait(interval_s):
+                break
             cur = read_bootc_snapshot()
             if not cur or cur == prev:
                 continue
@@ -458,6 +466,13 @@ class LifecycleWatcher:
                     active_proc[0] = None
                     try:
                         proc.terminate()
+                        proc.wait(timeout=3)
+                    except subprocess.TimeoutExpired:
+                        try:
+                            proc.kill()
+                            proc.wait(timeout=2)
+                        except OSError:
+                            pass
                     except OSError:
                         pass
                 if not stop_evt.is_set():
